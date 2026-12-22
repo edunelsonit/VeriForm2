@@ -11,12 +11,6 @@ import json
 import base64
 import hashlib
 import hmac
-import uuid
-import platform
-try:
-    import winreg
-except ImportError:
-    winreg = None
 
 # ================== BRANDING ==================
 COMPANY_NAME = "Nelsonict Services Limited"
@@ -66,28 +60,18 @@ ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("blue")
 
 
-def get_system_id():
-    try:
-        if winreg is None:
-            raise OSError("Windows registry unavailable")
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as key:
-            machine_guid, _ = winreg.QueryValueEx(key, "MachineGuid")
-    except OSError:
-        machine_guid = f"{platform.node()}|{uuid.getnode():012X}"
-    digest = hashlib.sha256(f"VeriForm|{machine_guid}".encode("utf-8")).hexdigest()
-    return "VF-" + digest[:24].upper()
-
-
-def license_payload(system_id):
-    return f"VERIFORM-LICENSE|1|{system_id}".encode("ascii")
+def license_payload(system_id, device_number):
+    return f"VERIFORM-LICENSE|2|{system_id}|{device_number}".encode("ascii")
 
 
 def normalize_license_code(code):
     return "".join(code.split())
 
 
-def validate_license_code(system_id, code):
+def validate_license_code(system_id, device_number, code):
     try:
+        if not device_number.isdigit() or len(device_number) != 6:
+            return False
         encoded = normalize_license_code(code)
         signature = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
         number = int.from_bytes(signature, "big")
@@ -95,7 +79,7 @@ def validate_license_code(system_id, code):
             return False
         decoded = pow(number, LICENSE_RSA_EXPONENT, LICENSE_RSA_MODULUS).to_bytes(256, "big")
         digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(
-            license_payload(system_id)
+            license_payload(system_id, device_number)
         ).digest()
         expected = b"\x00\x01" + b"\xff" * (256 - len(digest_info) - 3) + b"\x00" + digest_info
         return hmac.compare_digest(decoded, expected)
@@ -103,51 +87,64 @@ def validate_license_code(system_id, code):
         return False
 
 
-def saved_license_is_valid(system_id):
+def saved_license_is_valid():
     try:
         saved = json.loads(LICENSE_PATH.read_text(encoding="utf-8"))
-        return saved.get("system_id") == system_id and validate_license_code(
-            system_id, saved.get("license_code", "")
+        system_id = saved.get("system_id", "")
+        device_number = saved.get("device_number", "")
+        return bool(system_id) and validate_license_code(
+            system_id, device_number, saved.get("license_code", "")
         )
     except (OSError, ValueError, AttributeError):
         return False
 
 
 class LicenseActivation(ctk.CTk):
-    def __init__(self, system_id):
+    def __init__(self):
         super().__init__()
-        self.system_id = system_id
         self.activated = False
         self.title("VeriForm License Activation")
-        self.geometry("600x500")
+        self.geometry("600x520")
         self.resizable(False, False)
         ctk.CTkLabel(self, text="Activate VeriForm", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=(28, 8))
-        ctk.CTkLabel(self, text="Send this System ID to your administrator to request a license code.", wraplength=520).pack(pady=8)
-        self.id_entry = ctk.CTkEntry(self, width=430, justify="center")
-        self.id_entry.insert(0, system_id)
-        self.id_entry.configure(state="readonly")
+        ctk.CTkLabel(self, text="Enter the System ID and matching license code provided by your administrator.", wraplength=520).pack(pady=8)
+        ctk.CTkLabel(self, text="System ID").pack(pady=(12, 4))
+        self.id_entry = ctk.CTkEntry(self, width=430, justify="center", placeholder_text="VF- followed by 24 letters or numbers")
         self.id_entry.pack(pady=8)
-        ctk.CTkButton(self, text="Copy System ID", command=self.copy_system_id).pack(pady=(0, 16))
-        ctk.CTkLabel(self, text="License code").pack(pady=(4, 5))
+        ctk.CTkLabel(self, text="Device Number").pack(pady=(8, 4))
+        self.device_number_entry = ctk.CTkEntry(
+            self, width=220, justify="center", placeholder_text="Six digit number"
+        )
+        self.device_number_entry.pack(pady=8)
+        ctk.CTkLabel(self, text="License code").pack(pady=(12, 5))
         self.code_entry = ctk.CTkTextbox(self, width=500, height=110, wrap="word")
         self.code_entry.pack(pady=5)
         ctk.CTkButton(self, text="Activate", width=220, command=self.activate).pack(pady=14)
         ctk.CTkLabel(self, text="Activation is saved in your local Windows AppData folder.", text_color="gray").pack(pady=5)
 
-    def copy_system_id(self):
-        self.clipboard_clear()
-        self.clipboard_append(self.system_id)
-        messagebox.showinfo("Copied", "System ID copied to clipboard.", parent=self)
-
     def activate(self):
+        system_id = self.id_entry.get().strip().upper()
+        device_number = self.device_number_entry.get().strip()
+        if len(system_id) != 27 or not system_id.startswith("VF-") or not all(
+            character in "0123456789ABCDEF" for character in system_id[3:]
+        ):
+            messagebox.showerror("Invalid System ID", "Enter the complete System ID supplied by the administrator.", parent=self)
+            return
+        if len(device_number) != 6 or not device_number.isdigit():
+            messagebox.showerror("Invalid Device Number", "Enter the six digit Device Number supplied by the administrator.", parent=self)
+            return
         code = self.code_entry.get("1.0", "end").strip()
-        if not validate_license_code(self.system_id, code):
-            messagebox.showerror("Invalid License", "This license code is invalid or belongs to another System ID.", parent=self)
+        if not validate_license_code(system_id, device_number, code):
+            messagebox.showerror("Invalid License", "This license code does not match the System ID and Device Number.", parent=self)
             return
         try:
             LICENSE_DIR.mkdir(parents=True, exist_ok=True)
             temp_path = LICENSE_PATH.with_suffix(".tmp")
-            temp_path.write_text(json.dumps({"system_id": self.system_id, "license_code": normalize_license_code(code)}), encoding="utf-8")
+            temp_path.write_text(json.dumps({
+                "system_id": system_id,
+                "device_number": device_number,
+                "license_code": normalize_license_code(code),
+            }), encoding="utf-8")
             temp_path.replace(LICENSE_PATH)
         except OSError as exc:
             messagebox.showerror("Save Failed", f"Could not save the license:\n{exc}", parent=self)
@@ -1132,9 +1129,8 @@ class StandardEntryMenu(ctk.CTk):
 
 # ================== RUN ==================
 if __name__ == "__main__":
-    system_id = get_system_id()
-    if not saved_license_is_valid(system_id):
-        activation = LicenseActivation(system_id)
+    if not saved_license_is_valid():
+        activation = LicenseActivation()
         activation.mainloop()
         if not activation.activated:
             raise SystemExit(0)

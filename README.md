@@ -2,15 +2,11 @@
 
 VeriForm is a Windows desktop app for candidate biodata and centre roster management.
 
-## First run and license activation
+## Activate VeriForm
 
-On first launch, VeriForm opens an activation window showing the PC's System ID. Copy or send that ID to the administrator to request a matching license code. Paste the returned code in the activation box and select **Activate**. A code issued for another PC will not work.
+The build creates 1,000 unique license records in a private admin inventory CSV. Each row contains a random System ID, a unique six digit Device Number, and a signed license code mapped to both values. The Device Number is assigned automatically from the unused number range. Give one complete row to each user; the app rejects a code entered with a different System ID or Device Number.
 
-The activation is saved at `%LOCALAPPDATA%\Nelsonict\VeriForm\license.json` and checked each time the app starts. Activation works offline. Request a new code after reinstalling Windows or replacing the PC.
-
-## Navigate the app
-
-Only the current task window stays visible. Opening **Update Student Data** hides the main menu; **Back to Main Menu** or the window close button returns to it. Opening the Entries viewer hides the biodata editor or main menu; use **Back** or close the viewer to return to the previous window.
+On first launch, enter the three values in the activation window. The app saves the activation at `%LOCALAPPDATA%\Nelsonict\VeriForm\license.json` and checks it at startup. Keep the inventory private and update each row's `Status` after distribution. IDs and Device Numbers are unique in the admin inventory. Because activation is offline, a user can still copy a valid three value pair to another PC; preventing that requires online activation.
 
 ## Run on a Windows PC
 
@@ -20,25 +16,24 @@ Copy the complete `dist` folder to the Windows PC. Keep `Veriform.exe` and `W_A_
 .\Veriform.exe
 ```
 
-Or double-click `Veriform.exe`. Python and separately installed app packages are not required on the target PC.
+Or double-click `Veriform.exe`. Python and separately installed app packages are not needed on the target PC.
 
-## Issue a license as administrator
+## App navigation
 
-Keep `admin\license-private.xml` secure and do not send it with the app. It is excluded from Git and must never be placed in `dist`. After receiving a System ID, run this in PowerShell:
+Only the current task window stays visible. Opening **Update Student Data** hides the main menu; **Back to Main Menu** or closing the window returns to it. Opening the Entries viewer hides the previous window; **Back** or closing the viewer returns to that window.
 
-```powershell
-.\admin\Issue-License.ps1 -SystemId VF-0123456789ABCDEF01234567
-```
+## Build and create the admin license pool
 
-Replace the sample ID with the user's complete System ID and send the resulting code to that user. The matching public key is built into VeriForm.
-
-## Build the Windows executable
-
-Build on a Windows development PC with the project build environment. The target PC only needs the files in `dist`.
+Run this on the Windows build PC. It builds the standalone executable, copies the database beside it, and creates a timestamped 1,000-record inventory under `admin`. Device Numbers continue from previous generated inventories to avoid reusing assigned numbers.
 
 ```powershell
-.\venv\Scripts\pyinstaller.exe --noconfirm --clean --onefile --windowed --collect-all customtkinter --collect-all PIL --hidden-import PIL.ImageTk --name Veriform Veriform.py
-Copy-Item -LiteralPath W_A_E_C_D_a_t_a_b_a_s_e.cnt -Destination dist\W_A_E_C_D_a_t_a_b_a_s_e.cnt -Force
+.\Build-VeriForm.ps1
 ```
 
-PyInstaller bundles the Python runtime and required app packages in `dist\Veriform.exe`. Keep the administrator private key out of the distribution folder.
+The destination PC only needs the files in `dist`. The admin inventory and `admin\license-private.xml` stay out of `dist`. Protect the private XML signing key.
+
+To create another inventory without rebuilding the app:
+
+```powershell
+.\admin\Generate-License-Pool.ps1 -Count 1000
+```
