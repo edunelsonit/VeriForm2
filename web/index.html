@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123b68">
+  <meta name="description" content="Securely view this computer's VeriForm student entries.">
+  <title>VeriForm Student Entries</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img class="brand-icon" src="/icon.svg" alt="" width="44" height="44">
+      <div>
+        <p class="eyebrow">LOCAL STUDENT RECORDS</p>
+        <h1>VeriForm</h1>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="local-badge"><span aria-hidden="true"></span> This PC's records</span>
+      <button id="signout-button" class="button button-outline" type="button" hidden>
+        Sign out
+      </button>
+      <button id="install-button" class="button button-outline" type="button" hidden>
+        Install app
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-card" class="login-card">
+      <div>
+        <p class="eyebrow">STAFF ACCESS</p>
+        <h2>Sign in to VeriForm</h2>
+        <p class="intro-copy">Start VeriFormCompanion.exe on this PC, then use a local staff account.</p>
+      </div>
+      <form id="login-form" class="login-form">
+        <label class="control" for="username-input">
+          <span>Username</span>
+          <input id="username-input" name="username" maxlength="64"
+                 autocomplete="username" required>
+        </label>
+        <label class="control" for="password-input">
+          <span>Password</span>
+          <input id="password-input" name="password" type="password"
+                 autocomplete="current-password" required>
+        </label>
+        <button id="login-button" class="button button-primary" type="submit">
+          Sign in
+        </button>
+      </form>
+      <p id="login-status" class="status login-status" role="status">
+        Student data stays on this PC; the hosted site does not store it.
+      </p>
+    </section>
+
+    <div id="student-app" hidden>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">ENTRIES</p>
+          <h2>Student list</h2>
+          <p class="intro-copy">Choose a CentreNo to view students, search names, or export the filtered list.</p>
+        </div>
+        <p id="app-status" class="status" role="status">Connecting to the local database…</p>
+      </section>
+
+      <section class="controls-card" aria-label="Student list filters">
+        <form id="filters-form" class="filters">
+          <label class="control centre-control" for="centre-select">
+            <span>CentreNo</span>
+            <select id="centre-select" required disabled>
+              <option value="">Loading CentreNos…</option>
+            </select>
+          </label>
+          <label class="control search-control" for="name-search">
+            <span>Search by name</span>
+            <input id="name-search" type="search" maxlength="200"
+                   placeholder="Surname, first name, or other name" autocomplete="off">
+          </label>
+          <button id="search-button" class="button button-primary" type="submit">
+            Search
+          </button>
+          <button id="clear-button" class="button button-quiet" type="button">
+            Clear
+          </button>
+        </form>
+        <div class="export-actions">
+          <span id="results-summary" class="results-summary">Select a CentreNo to begin.</span>
+          <div class="export-buttons">
+            <button id="txt-button" class="button button-outline" type="button" disabled>
+              Export TXT
+            </button>
+            <button id="pdf-button" class="button button-outline" type="button" disabled>
+              Export PDF
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="list-card" aria-label="Student entries">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Passport</th>
+                <th scope="col">Candidate ID</th>
+                <th scope="col">CASS Reference</th>
+                <th scope="col">Name</th>
+                <th scope="col">Date of Birth</th>
+                <th scope="col">Sex</th>
+                <th scope="col">NIN</th>
+                <th scope="col">Disability</th>
+                <th scope="col">Braille</th>
+                <th scope="col">Phone</th>
+                <th scope="col">Image size</th>
+              </tr>
+            </thead>
+            <tbody id="student-rows">
+              <tr class="empty-row">
+                <td colspan="11">Choose a CentreNo to load students.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p id="pwa-status" class="pwa-status"></p>
+    </div>
+  </main>
+
+  <footer>
+    <span>Student data stays on this computer.</span>
+    <span>Keep exported files secure; they contain personal information.</span>
+  </footer>
+</body>
+</html>

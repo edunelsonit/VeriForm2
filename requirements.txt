@@ -1,0 +1,7 @@
+customtkinter
+Pillow
+reportlab
+pyinstaller
+
+# Veriform.py also imports a project-specific Disability module.
+# Supply Disability.py beside Veriform.py before building the executable.
