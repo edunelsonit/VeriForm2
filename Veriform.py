@@ -5,6 +5,18 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageDraw, ImageTk
 import io
+import os
+import sys
+import json
+import base64
+import hashlib
+import hmac
+import uuid
+import platform
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 # ================== BRANDING ==================
 COMPANY_NAME = "Nelsonict Services Limited"
@@ -13,6 +25,12 @@ CONTACT_INFO = "📞 +234 906 446 1695   |   🌐 https://nelsonict.com.ng"
 
 # ================== DATABASE CONFIG ==================
 DB_PATH = r"C:\26KG2365-X45C7-4CEF-G3FA-AWQ44R7YE325\W_A_E_C_D_a_t_a_b_a_s_e.cnt"
+LICENSE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Nelsonict" / "VeriForm"
+LICENSE_PATH = LICENSE_DIR / "license.json"
+LICENSE_RSA_MODULUS = int.from_bytes(base64.b64decode(
+    "vdXkEYwWOBmr/JUsgqf72WBRpa8eiIY1Fqoh4a6RFMXZsanSk/Z0HWqQKRcL6GPCRSztYBREtUaELh3x1sPv5S0uHsVUgYScw1pp8AjFcOMWwFq5n0mdLbWZDMgC1S9dsTs9ISF16HcaKChNOGTeZbL3z+0n0+9KDIahcbn9VrpaIywKBxP9Y68w/QS6M7TRdynF0KFGkS5cxPl4nyCSp5p09bU1kn0QkwyqX3Cc98g9NsteY8cTQcx1SUnVVVySsZtWnsGAD/dG3Ii67PQt241nVgzF+/IUP6BxAwAWa6l/FrmkxdSZBiv0/KmGJ1jnJVFaLCtcp/X2OgjDSeIpNQ=="
+), "big")
+LICENSE_RSA_EXPONENT = 65537
 NO_REGISTRATION_MESSAGE = (
     "WAEC 2026 student data was not found on this PC. This means no students "
     "have been registered on this computer for the WAEC 2026 examination."
@@ -46,6 +64,97 @@ HIDDEN_STUDENT_COLUMNS = {
 
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("blue")
+
+
+def get_system_id():
+    try:
+        if winreg is None:
+            raise OSError("Windows registry unavailable")
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as key:
+            machine_guid, _ = winreg.QueryValueEx(key, "MachineGuid")
+    except OSError:
+        machine_guid = f"{platform.node()}|{uuid.getnode():012X}"
+    digest = hashlib.sha256(f"VeriForm|{machine_guid}".encode("utf-8")).hexdigest()
+    return "VF-" + digest[:24].upper()
+
+
+def license_payload(system_id):
+    return f"VERIFORM-LICENSE|1|{system_id}".encode("ascii")
+
+
+def normalize_license_code(code):
+    return "".join(code.split())
+
+
+def validate_license_code(system_id, code):
+    try:
+        encoded = normalize_license_code(code)
+        signature = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        number = int.from_bytes(signature, "big")
+        if len(signature) != 256 or number >= LICENSE_RSA_MODULUS:
+            return False
+        decoded = pow(number, LICENSE_RSA_EXPONENT, LICENSE_RSA_MODULUS).to_bytes(256, "big")
+        digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(
+            license_payload(system_id)
+        ).digest()
+        expected = b"\x00\x01" + b"\xff" * (256 - len(digest_info) - 3) + b"\x00" + digest_info
+        return hmac.compare_digest(decoded, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def saved_license_is_valid(system_id):
+    try:
+        saved = json.loads(LICENSE_PATH.read_text(encoding="utf-8"))
+        return saved.get("system_id") == system_id and validate_license_code(
+            system_id, saved.get("license_code", "")
+        )
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+class LicenseActivation(ctk.CTk):
+    def __init__(self, system_id):
+        super().__init__()
+        self.system_id = system_id
+        self.activated = False
+        self.title("VeriForm License Activation")
+        self.geometry("600x500")
+        self.resizable(False, False)
+        ctk.CTkLabel(self, text="Activate VeriForm", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=(28, 8))
+        ctk.CTkLabel(self, text="Send this System ID to your administrator to request a license code.", wraplength=520).pack(pady=8)
+        self.id_entry = ctk.CTkEntry(self, width=430, justify="center")
+        self.id_entry.insert(0, system_id)
+        self.id_entry.configure(state="readonly")
+        self.id_entry.pack(pady=8)
+        ctk.CTkButton(self, text="Copy System ID", command=self.copy_system_id).pack(pady=(0, 16))
+        ctk.CTkLabel(self, text="License code").pack(pady=(4, 5))
+        self.code_entry = ctk.CTkTextbox(self, width=500, height=110, wrap="word")
+        self.code_entry.pack(pady=5)
+        ctk.CTkButton(self, text="Activate", width=220, command=self.activate).pack(pady=14)
+        ctk.CTkLabel(self, text="Activation is saved in your local Windows AppData folder.", text_color="gray").pack(pady=5)
+
+    def copy_system_id(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.system_id)
+        messagebox.showinfo("Copied", "System ID copied to clipboard.", parent=self)
+
+    def activate(self):
+        code = self.code_entry.get("1.0", "end").strip()
+        if not validate_license_code(self.system_id, code):
+            messagebox.showerror("Invalid License", "This license code is invalid or belongs to another System ID.", parent=self)
+            return
+        try:
+            LICENSE_DIR.mkdir(parents=True, exist_ok=True)
+            temp_path = LICENSE_PATH.with_suffix(".tmp")
+            temp_path.write_text(json.dumps({"system_id": self.system_id, "license_code": normalize_license_code(code)}), encoding="utf-8")
+            temp_path.replace(LICENSE_PATH)
+        except OSError as exc:
+            messagebox.showerror("Save Failed", f"Could not save the license:\n{exc}", parent=self)
+            return
+        self.activated = True
+        messagebox.showinfo("Activated", "VeriForm is activated on this PC.", parent=self)
+        self.destroy()
 
 # ================== DATABASE HELPERS ==================
 def db():
@@ -339,9 +448,11 @@ class CandidatePassportEditor(ctk.CTkToplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self.parent_window = parent
         self.title("Verixam - Candidate Biodata Editor")
         self.geometry("600x600")
         self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self.return_to_parent)
 
         # -------- HEADER --------
         header = ctk.CTkFrame(self, corner_radius=12)
@@ -400,6 +511,10 @@ class CandidatePassportEditor(ctk.CTkToplevel):
             frame, text="View All Entries / Export School PDF", width=300,
             command=self.open_entries_viewer
         ).pack(pady=(0, 15))
+        ctk.CTkButton(
+            frame, text="Back to Main Menu", width=300,
+            command=self.return_to_parent
+        ).pack(pady=(0, 15))
 
         # Footer
         footer = ctk.CTkFrame(self, corner_radius=10)
@@ -408,9 +523,20 @@ class CandidatePassportEditor(ctk.CTkToplevel):
 
     def open_entries_viewer(self):
         if hasattr(self, "entries_window") and self.entries_window.winfo_exists():
+            self.entries_window.deiconify()
+            self.entries_window.lift()
             self.entries_window.focus()
+            self.withdraw()
             return
         self.entries_window = EntriesViewer(self)
+        self.withdraw()
+
+    def return_to_parent(self):
+        self.destroy()
+        if self.parent_window.winfo_exists():
+            self.parent_window.deiconify()
+            self.parent_window.lift()
+            self.parent_window.focus_force()
 
     # ================== LOGIC ==================
     def load_candidate(self):
@@ -484,9 +610,11 @@ class EntriesViewer(ctk.CTkToplevel):
 
     def __init__(self, parent, initial_centre_code=None):
         super().__init__(parent)
+        self.parent_window = parent
         self.title("Entries - All Records")
         self.geometry("1320x760")
         self.minsize(900, 500)
+        self.protocol("WM_DELETE_WINDOW", self.return_to_parent)
 
         style = ttk.Style(self)
         if "clam" in style.theme_names():
@@ -519,6 +647,9 @@ class EntriesViewer(ctk.CTkToplevel):
         ctk.CTkLabel(
             toolbar, text="Student List", font=ctk.CTkFont(size=18, weight="bold")
         ).pack(side="left", padx=10, pady=8)
+        ctk.CTkButton(
+            toolbar, text="Back", width=80, command=self.return_to_parent
+        ).pack(side="left", padx=(4, 10), pady=8)
         self.records_label = ctk.CTkLabel(toolbar, text="")
         self.records_label.pack(side="left", padx=10)
         ctk.CTkButton(
@@ -611,11 +742,18 @@ class EntriesViewer(ctk.CTkToplevel):
                     f"No Entries were found for CentreNo {initial_centre_code}.",
                     parent=self,
                 )
-                self.destroy()
+                self.return_to_parent()
                 return
             self.centre_combo.current(centre_index)
             self.task_combo.set("View Students by CentreNo")
             self.refresh_entries(initial_centre_code)
+
+    def return_to_parent(self):
+        self.destroy()
+        if self.parent_window.winfo_exists():
+            self.parent_window.deiconify()
+            self.parent_window.lift()
+            self.parent_window.focus_force()
 
     def load_schools(self):
         try:
@@ -903,7 +1041,13 @@ class StandardEntryMenu(ctk.CTk):
         ).pack(pady=8)
 
     def open_candidate_editor(self):
-        CandidatePassportEditor(self)
+        if hasattr(self, "candidate_editor") and self.candidate_editor.winfo_exists():
+            self.candidate_editor.deiconify()
+            self.candidate_editor.lift()
+            self.candidate_editor.focus_force()
+        else:
+            self.candidate_editor = CandidatePassportEditor(self)
+        self.withdraw()
 
     def choose_centre_code(self):
         try:
@@ -981,11 +1125,20 @@ class StandardEntryMenu(ctk.CTk):
             )
             return
 
-        EntriesViewer(self, initial_centre_code=centre_code)
+        self.entries_window = EntriesViewer(self, initial_centre_code=centre_code)
+        if self.entries_window.winfo_exists():
+            self.withdraw()
 
 
 # ================== RUN ==================
 if __name__ == "__main__":
+    system_id = get_system_id()
+    if not saved_license_is_valid(system_id):
+        activation = LicenseActivation(system_id)
+        activation.mainloop()
+        if not activation.activated:
+            raise SystemExit(0)
+
     if not Path(DB_PATH).is_file():
         messagebox.showinfo(
             "WAEC 2026 Registration Not Found",
